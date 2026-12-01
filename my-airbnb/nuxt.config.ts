@@ -1,9 +1,24 @@
 export default defineNuxtConfig({
   compatibilityDate: "2026-07-22",
   css: ["~/assets/css/main.css"],
-  modules: ["@element-plus/nuxt"],
+  modules: ["@element-plus/nuxt", "@pinia/nuxt"],
   devtools: { enabled: false },
+  app: {
+    head: {
+      title: "Airbnb",
+      link: [{ rel: "icon", type: "image", href: "/icon.png" }],
+    },
+  },
+  vite: {
+    optimizeDeps: {
+      include: ["dayjs"],
+    },
+  },
   runtimeConfig: {
+    passwordResetOrigin: "",
+    passwordResetSmtp: "",
+    passwordResetFrom: "",
+    passwordResetOutbox: "",
     public: {
       apiBase: "/api",
     },

@@ -17,6 +17,94 @@ model User {
   updatedAt DateTime @updatedAt
 
   sessions UserSession[]
+  listings Listing[]
+  bookings Booking[]
+  passwordReset PasswordReset?
+}
+
+model PasswordReset {
+  userId    Int      @id
+  tokenHash String   @unique @db.VarChar(64)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Listing {
+  id          Int      @id @default(autoincrement())
+  hostId      Int
+  title       String
+  address     String
+  description String   @db.Text
+  nightlyRate Decimal  @db.Decimal(12, 2)
+  propertyType String
+  bedrooms    Int
+  beds        Int
+  bathrooms   Int
+  amenities   Json
+  published   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  host         User           @relation(fields: [hostId], references: [id])
+  images       ListingImage[]
+  availability Availability[]
+  bookings     Booking[]
+
+  @@index([hostId])
+  @@index([published, nightlyRate])
+}
+
+model ListingImage {
+  id        Int    @id @default(autoincrement())
+  listingId Int
+  url       String @db.LongText
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId])
+}
+
+model Availability {
+  id        Int      @id @default(autoincrement())
+  listingId Int
+  start     DateTime @db.Date
+  end       DateTime @db.Date
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId, start, end])
+}
+
+enum BookingStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+model Booking {
+  id          Int           @id @default(autoincrement())
+  listingId   Int
+  guestId     Int
+  checkIn     DateTime      @db.Date
+  checkOut    DateTime      @db.Date
+  totalPrice  Decimal       @db.Decimal(15, 2)
+  status      BookingStatus @default(PENDING)
+  createdAt   DateTime      @default(now())
+  listing     Listing       @relation(fields: [listingId], references: [id])
+  guest       User          @relation(fields: [guestId], references: [id])
+  review      Review?
+
+  @@index([listingId, status, checkIn, checkOut])
+  @@index([guestId, createdAt])
+}
+
+model Review {
+  id        Int      @id @default(autoincrement())
+  bookingId Int      @unique
+  rating    Int
+  comment   String   @db.VarChar(250)
+  createdAt DateTime @default(now())
+  booking   Booking  @relation(fields: [bookingId], references: [id])
 }
 
 model UserSession {

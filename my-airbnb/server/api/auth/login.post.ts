@@ -1,50 +1,42 @@
-import { setCookie } from "h3";
 import prisma from "#server/utils/prisma";
-import {
-  comparePassword,
-  createToken,
-  genSessionKey,
-} from "#server/utils/auth";
+import { comparePassword, createToken, genSessionKey, lockUser } from "#server/utils/auth";
 import { resSuccess, resFail } from "#server/utils/response";
 
 export default defineEventHandler(async (event) => {
-  const config = useRuntimeConfig();
-  const { email, password } = await readBody(event);
-
-  if (!email || !password) {
-    return resFail(500, "邮箱和密码不能为空");
-  }
+  const body = await readBody(event);
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = body?.password;
+  if (!email || typeof password !== "string" || !password) return resFail(400, "请输入邮箱和密码");
 
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user || !comparePassword(password, user.password)) {
-    return resFail(500, "邮箱或密码错误");
-  }
+  if (!user || !comparePassword(password, user.password)) return resFail(401, "邮箱或密码错误");
 
+  const config = useRuntimeConfig();
+  const maxAge = (Number(config.SESSION_MAX_DAYS) || 7) * 86400;
   const sessionKey = genSessionKey();
-  // 从 config 读取，若未定义则使用默认 7
-  const expireDays = Number(config.SESSION_MAX_DAYS) || 7;
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + expireDays);
-
-  await prisma.userSession.create({
-    data: {
-      userId: user.id,
-      tokenKey: sessionKey,
-      expiresAt,
-      ipAddress: getRequestIP(event, { xForwardedFor: true }) ?? undefined,
-      userAgent: event.headers.get("user-agent") ?? undefined,
-    },
-  });
-
   const token = await createToken(user.id, sessionKey);
+  const created = await prisma.$transaction(async (tx) => {
+    const current = await lockUser(tx, user.id);
+    if (current?.password !== user.password) return false;
+    await tx.userSession.create({
+      data: {
+        userId: user.id,
+        tokenKey: sessionKey,
+        expiresAt: new Date(Date.now() + maxAge * 1000),
+        ipAddress: getRequestIP(event)?.slice(0, 191),
+        userAgent: getRequestHeader(event, "user-agent")?.slice(0, 191),
+      },
+    });
+    return true;
+  });
+  if (!created) return resFail(401, "邮箱或密码错误");
   setCookie(event, "airbnb_token", token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: expireDays * 24 * 60 * 60,
+    maxAge,
   });
-
-  const { password: _, ...safeUser } = user;
-  return resSuccess(safeUser, "登录成功");
+  const { id, name, avatar } = user;
+  return resSuccess({ id, email: user.email, name, avatar }, "登录成功");
 });
